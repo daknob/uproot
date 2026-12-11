@@ -1,0 +1,40 @@
+#!/usr/bin/expect -f
+#
+# Copyright (c) 2026 Antonis Chariton <daknob@daknob.net>
+#
+# Permission to use, copy, modify, and distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
+# usage: drive.exp "<VAR=x ...>" "<script args>" step...   steps: p (Enter), p+ (Space,Enter), pdown+ (Down,Space,Enter), pesc, y, n
+set timeout 20
+set envs [lindex $argv 0]
+set args [lindex $argv 1]
+set steps [lrange $argv 2 end]
+set env(TERM) xterm
+stty rows 40 columns 140
+# runuser may reset PATH, so pass the test environment from run.sh explicitly
+set pass {}
+foreach k {PATH RAD RAD_HOME XDG_STATE_HOME XDG_CACHE_HOME UPROOT_TEST_DIR} { lappend pass "$k=$env($k)" }
+eval spawn runuser -u seed -- env $pass $envs [list $env(UPROOT)] $args
+foreach s $steps {
+	switch -- $s {
+		p      { expect "ENTER = continue"; sleep 0.5; send "\r" }
+		p+     { expect "ENTER = continue"; sleep 0.5; send " "; sleep 0.2; send "\r" }
+		pdown+ { expect "ENTER = continue"; sleep 0.5; send "\033\[B"; sleep 0.2; send " "; sleep 0.2; send "\r" }
+		pesc   { expect "ENTER = continue"; sleep 0.5; send "\033"; sleep 1.5; send "\033" }
+		y      { expect "Proceed?"; send "y\r" }
+		n      { expect "Proceed?"; send "n\r" }
+	}
+}
+expect eof
+lassign [wait] pid spawnid os_error value
+exit $value

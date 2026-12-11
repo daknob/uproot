@@ -1,0 +1,55 @@
+#!/bin/bash
+#
+# Copyright (c) 2026 Antonis Chariton <daknob@daknob.net>
+#
+# Permission to use, copy, modify, and distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+#
+# Fake rad: logs calls, fakes inspect output, checks block-before-rm ordering.
+STORAGE=${RAD_HOME:?}/storage
+LOGDIR=${UPROOT_TEST_DIR:?}
+echo "$*" >> "$LOGDIR/rad-calls.log"
+SELF=z6MkSELFselfSELFselfSELFselfSELFselfSELFselfSEL
+case $1 in
+self) echo "$SELF" ;;
+node)
+	[[ $2 == routing ]] || exit 1
+	# fake routing table, box-drawn like rad's tables; seed counts per repo letter
+	# (excluding self): A1 B5 C0 D3 E4 F2 G6 H2 J1 K0
+	echo "╭───────────────────────────────────────────────╮"
+	echo "│ RID                     NID                   │"
+	echo "├───────────────────────────────────────────────┤"
+	for pair in A:1 B:5 D:3 E:4 F:2 G:6 H:2 J:1; do
+		l=${pair%:*} n=${pair#*:}
+		for ((i = 1; i <= n; i++)); do
+			printf '│ rad:zTest%sabcdefghijkmnopqrstuvwxyz12  z6MkPeer%sxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%s │\n' "$l" "$i" "$i"
+		done
+		printf '│ rad:zTest%sabcdefghijkmnopqrstuvwxyz12  z6MkPeer1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx1 │\n' "$l" # duplicate row
+	done
+	for l in A B C D E F G H J K; do printf '│ rad:zTest%sabcdefghijkmnopqrstuvwxyz12  %s │\n' "$l" "$SELF"; done
+	echo "╰───────────────────────────────────────────────╯" ;;
+inspect)
+	rid=${2#rad:}
+	[[ -d $STORAGE/$rid ]] || { echo "error: repo not found" >&2; exit 1; }
+	case $3 in
+	--payload)
+		name="proj-${rid:5:1}"; [[ ${rid:5:1} == "${RAD_DASH_NAME:-}" ]] && name="-h"   # option-like name
+		printf '{"xyz.radicle.project":{"name":"%s","description":"A test project with a long description\\nthat has a newline","defaultBranch":"main"}}\n' "$name" ;;
+	--delegates) echo "did:key:z6MkAAA (alice)"; echo "did:key:z6MkBBB" ;;
+	esac ;;
+block)
+	if [[ -n ${RAD_FAIL_BLOCK:-} && $2 == "rad:$RAD_FAIL_BLOCK" ]]; then echo "error: boom" >&2; exit 1; fi
+	# every repo blocked earlier must still exist => no rm happened before all blocks
+	while read -r b; do [[ -d $STORAGE/${b#rad:} ]] || echo "ORDER VIOLATION: $b gone before $2 blocked" >> "$LOGDIR/rad-calls.log"; done < <(cat "$LOGDIR/blocked.list" 2>/dev/null)
+	echo "$2" >> "$LOGDIR/blocked.list"
+	echo "Policy for $2 set to 'block'" ;;
+esac
